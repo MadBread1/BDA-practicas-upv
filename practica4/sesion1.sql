@@ -189,7 +189,7 @@ CREATE OR REPLACE PROCEDURE registrar_resultado (p_fase      IN CUADRO.fase%TYPE
                                                  p_puntvis   IN CUADRO.puntvis%TYPE)
 IS
 BEGIN
-  -- primero se comprueban las puntuaciones, antes de tocar la tabla
+  
   IF p_puntloc IS NULL OR p_puntvis IS NULL OR p_puntloc < 0 OR p_puntvis < 0 THEN
     RAISE_APPLICATION_ERROR(-20110, 'Alguna puntuacion es nula o negativa');
   END IF;
@@ -247,3 +247,181 @@ ROLLBACK;
 
 
 
+
+
+
+
+
+-- EJERCICIO 4
+
+-- Cread el procedimiento que dé de alta un jugador en un equipo garantizando las
+-- restricciones:
+-- RG3 Un participante puede ser staff y jugador solo si es del mismo equipo.
+-- RG4 Todo jugador es un participante de sexo masculino cuyo país de nacimiento
+-- coincide con el país de su equipo.
+-- La cabecera del procedimiento debe ser:
+-- alta_jugador(p_id, p_nombre, p_fecha_nac, p_codeq, p_dorsal,
+-- p_altura, p_codpos)
+-- El procedimiento debe seguir estos pasos, para asegurarse de que inserta solo
+-- información correcta:
+
+CREATE OR REPLACE PROCEDURE alta_jugador(p_id IN PARTICIPANTE.id%TYPE, 
+                                         p_nombre IN PARTICIPANTE.nombre%TYPE, 
+                                         p_fecha_nac IN PARTICIPANTE.fecha_nac%TYPE, 
+                                         p_codeq IN EQUIPO.codeq%TYPE, 
+                                         p_dorsal IN JUGADOR.dorsal%TYPE, 
+                                         p_altura IN JUGADOR.altura%TYPE, 
+                                         p_codpos IN JUGADOR.codpos%TYPE)
+
+IS
+  v_pais     PAIS.codpais%TYPE;
+  v_cont     NUMBER;
+  v_sexo     PARTICIPANTE.sexo%TYPE;
+  v_pais_nac PARTICIPANTE.pais_nac%TYPE;
+BEGIN
+  -- 1. pais del equipo (bloque interno para controlar que el equipo exista)
+  BEGIN
+    SELECT codpais INTO v_pais
+    FROM   EQUIPO
+    WHERE  codeq = p_codeq;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      RAISE_APPLICATION_ERROR(-20120, 'No existe el equipo ' || p_codeq);
+  END;
+
+  -- 2. ya es jugador de algun equipo
+  SELECT COUNT(*) INTO v_cont
+  FROM   JUGADOR
+  WHERE  id = p_id;
+
+  IF v_cont > 0 THEN
+    RAISE_APPLICATION_ERROR(-20122, 'El participante ' || p_id || ' ya es jugador de un equipo');
+  END IF;
+
+  -- 3. RG3: es staff de otro equipo
+  SELECT COUNT(*) INTO v_cont
+  FROM   STAFF
+  WHERE  id = p_id
+  AND    codeq <> p_codeq;
+
+  IF v_cont > 0 THEN
+    RAISE_APPLICATION_ERROR(-20123, 'El participante ' || p_id || ' es staff de otro equipo, no puede ser jugador de ' || p_codeq);
+  END IF;
+
+  -- 4. dorsal ocupado en el equipo
+  SELECT COUNT(*) INTO v_cont
+  FROM   JUGADOR
+  WHERE  codeq = p_codeq
+  AND    dorsal = p_dorsal;
+
+  IF v_cont > 0 THEN
+    RAISE_APPLICATION_ERROR(-20124, 'El dorsal ' || p_dorsal || ' ya lo usa otro jugador de ' || p_codeq || ' y no puede repetirse');
+  END IF;
+
+  -- 5. datos del jugador
+  IF p_dorsal IS NULL THEN
+    RAISE_APPLICATION_ERROR(-20125, 'El dorsal es obligatorio');
+  END IF;
+
+  IF p_dorsal >= 100 THEN
+    RAISE_APPLICATION_ERROR(-20125, 'El dorsal debe ser menor que 100');
+  END IF;
+
+  IF p_altura >= 3 THEN
+    RAISE_APPLICATION_ERROR(-20126, 'La altura debe ser menor de 3 metros');
+  END IF;
+
+  IF p_altura <= 0 THEN
+    RAISE_APPLICATION_ERROR(-20126, 'La altura debe ser mayor que 0');
+  END IF;
+
+  IF p_codpos IS NULL THEN
+    RAISE_APPLICATION_ERROR(-20127, 'La posicion es obligatoria');
+  END IF;
+
+  SELECT COUNT(*) INTO v_cont
+  FROM   POSICION
+  WHERE  codpos = p_codpos;
+
+  IF v_cont = 0 THEN
+    RAISE_APPLICATION_ERROR(-20127, 'La posicion ' || p_codpos || ' no existe');
+  END IF;
+
+  -- 6. RG4: si el participante existe se comprueba, si no se inserta
+  BEGIN
+    SELECT sexo, pais_nac INTO v_sexo, v_pais_nac
+    FROM   PARTICIPANTE
+    WHERE  id = p_id;
+
+    IF v_sexo <> 'masculino' OR v_pais_nac IS NULL OR v_pais_nac <> v_pais THEN
+      RAISE_APPLICATION_ERROR(-20121, 'El participante ' || p_id || ' debe ser masculino y nacido en el pais del equipo (' || v_pais || ')');
+    END IF;
+  EXCEPTION
+    WHEN NO_DATA_FOUND THEN
+      INSERT INTO PARTICIPANTE (id, nombre, fecha_nac, pais_nac, sexo)
+      VALUES (p_id, p_nombre, p_fecha_nac, v_pais, 'masculino');
+  END;
+
+  -- 7. si no ha saltado ningun error, se inserta el jugador
+  INSERT INTO JUGADOR (id, dorsal, codeq, altura, codpos)
+  VALUES (p_id, p_dorsal, p_codeq, p_altura, p_codpos);
+
+  -- sin COMMIT, igual que en el ejercicio 3
+END;
+/
+
+
+-- Casos de prueba (los que van bien no se deshacen, el ejercicio 5 los usa)
+
+-- Correcto: se crean el participante y el jugador
+EXECUTE alta_jugador('ESP00013', 'Sergio Llull', TO_DATE('15/11/1987','DD/MM/YYYY'), 'ESP', 8, 1.90, 'BAS');
+
+-- ORA-20124 (el dorsal 7 es de ESP00004)
+EXECUTE alta_jugador('ESP00014', 'Sergio Llull', TO_DATE('15/11/1987','DD/MM/YYYY'), 'ESP', 7, 1.90, 'BAS');
+
+-- ORA-20121 (ESP00002 es femenino)
+EXECUTE alta_jugador('ESP00002', 'Marta Gil', TO_DATE('20/02/1980','DD/MM/YYYY'), 'ESP', 50, 1.90, 'BAS');
+
+-- ORA-20122 (ESP00004 ya es jugador)
+EXECUTE alta_jugador('ESP00004', 'Ferran Bassas', TO_DATE('12/02/1992','DD/MM/YYYY'), 'ESP', 50, 1.90, 'BAS');
+
+-- ORA-20123 (USA00099 es staff de ESP)
+EXECUTE alta_jugador('USA00099', 'John Smith', TO_DATE('01/01/1990','DD/MM/YYYY'), 'USA', 50, 1.90, 'BAS');
+
+-- Correcto: ESP00001 es staff y jugador del mismo equipo
+EXECUTE alta_jugador('ESP00001', 'Entrenador ESP', TO_DATE('01/01/1970','DD/MM/YYYY'), 'ESP', 50, 1.90, 'BAS');
+
+-- ORA-20120 (FRA no existe)
+EXECUTE alta_jugador('ESP00015', 'Pau Prueba', TO_DATE('01/01/2000','DD/MM/YYYY'), 'FRA', 60, 1.90, 'BAS');
+
+-- ORA-20125 (el dorsal debe ser menor que 100)
+EXECUTE alta_jugador('ESP00015', 'Pau Prueba', TO_DATE('01/01/2000','DD/MM/YYYY'), 'ESP', 100, 1.90, 'BAS');
+
+-- ORA-20125 (el dorsal es obligatorio)
+EXECUTE alta_jugador('ESP00015', 'Pau Prueba', TO_DATE('01/01/2000','DD/MM/YYYY'), 'ESP', NULL, 1.90, 'BAS');
+
+-- ORA-20126 (altura de 3 metros o mas)
+EXECUTE alta_jugador('ESP00015', 'Pau Prueba', TO_DATE('01/01/2000','DD/MM/YYYY'), 'ESP', 60, 3.10, 'BAS');
+
+-- ORA-20126 (la altura debe ser mayor que 0)
+EXECUTE alta_jugador('ESP00015', 'Pau Prueba', TO_DATE('01/01/2000','DD/MM/YYYY'), 'ESP', 60, 0, 'BAS');
+
+-- ORA-20127 (la posicion XXX no existe)
+EXECUTE alta_jugador('ESP00015', 'Pau Prueba', TO_DATE('01/01/2000','DD/MM/YYYY'), 'ESP', 60, 1.90, 'XXX');
+
+-- ORA-20127 (la posicion es obligatoria)
+EXECUTE alta_jugador('ESP00015', 'Pau Prueba', TO_DATE('01/01/2000','DD/MM/YYYY'), 'ESP', 60, 1.90, NULL);
+
+EXECUTE listar_equipo ('ESP');
+COMMIT;
+
+
+-- 1. Este procedimiento solo garantiza RG3 y RG4 si todo el mundo da de alta a los
+-- jugadores a través de él. ¿Qué permisos daríais sobre los elementos de la BD a
+-- vuestro compañero/a para obligarle a usarlo?
+-- Respuesta: no le daria INSERT (ni UPDATE) sobre JUGADOR ni PARTICIPANTE, solo SELECT si necesita consultar,
+-- y le daria EXECUTE sobre el procedimiento. El procedimiento se ejecuta con los permisos de su dueño
+-- (nosotros), asi que puede insertar aunque el compañero no tenga permiso directo sobre las tablas.
+-- GRANT EXECUTE ON alta_jugador TO usuario_companero;
+-- GRANT SELECT ON JUGADOR TO usuario_companero;
+-- GRANT SELECT ON PARTICIPANTE TO usuario_companero;
