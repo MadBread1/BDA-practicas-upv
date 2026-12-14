@@ -124,7 +124,7 @@ COMMIT;
 SELECT COUNT(*) FROM profesor;
 
 -- t2 (Sesión 1)
-INSERT INTO profesor (cod_pro, nombre) VALUES ('O', 'Aleksey');
+INSERT INTO profesor (cod_pro, nombre) VALUES ('A', 'Aleksey');
 -- t3 (Sesión 1)
 SELECT COUNT(*) FROM profesor;
 -- t4 (Sesión 2)
