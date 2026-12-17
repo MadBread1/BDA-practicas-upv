@@ -425,3 +425,5 @@ COMMIT;
 -- GRANT EXECUTE ON alta_jugador TO usuario_companero;
 -- GRANT SELECT ON JUGADOR TO usuario_companero;
 -- GRANT SELECT ON PARTICIPANTE TO usuario_companero;
+
+
